@@ -1,0 +1,46 @@
+#!/bin/sh
+# CUPS filter: render a job completely before handing it to the socket backend.
+set -eu
+set -o pipefail
+umask 077
+export PATH=/opt/bin:/opt/sbin:/bin:/usr/bin
+export LC_ALL=C
+export TMPDIR=/opt/var/spool/cups/tmp
+[ "$#" -eq 5 ] || [ "$#" -eq 6 ] || exit 1
+copies=$4
+case "$copies" in ''|*[!0-9]*) exit 1;; esac
+[ "$copies" -ge 1 ] && [ "$copies" -le 50 ] || exit 1
+case " $5 " in
+ *" PageSize=Letter "*|*" media=Letter"*|*" media=na_letter_"*) paper=letter; code=1; geo=10200x6600;;
+ *" PageSize=A5 "*|*" media=A5"*|*" media=iso_a5_"*) paper=a5; code=11; geo=6992x4961;;
+ *) paper=a4; code=9; geo=9921x7016;;
+esac
+job=$TMPDIR/m1132-$$
+mkdir "$job"
+trap 'rm -f "$job/image.jpg" "$job/output.zjs"; rmdir "$job"' EXIT
+trap 'exit 1' HUP INT TERM
+[ "$#" -ne 6 ] || exec < "$6"
+render_pdf() {
+  gs -q -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dFIXEDMEDIA -dPDFFitPage \
+     -sPAPERSIZE="$paper" -dMaxBitmap=4000000 -dBufferSpace=2000000 \
+     -sDEVICE=pbmraw -r1200x600 -sOutputFile=- -
+}
+render_job() {
+  case "$CONTENT_TYPE" in
+    application/pdf|application/vnd.cups-pdf) render_pdf ;;
+    image/urf) /opt/libexec/hp-m1132/hp-raster ;;
+    image/jpeg)
+      cat > "$job/image.jpg" || return 1
+      gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=pbmraw -r1200x600 -dFIXEDMEDIA \
+         -sPAPERSIZE="$paper" -dMaxBitmap=4000000 -dBufferSpace=2000000 -sOutputFile=- \
+         --permit-file-read="$job/image.jpg" /opt/share/ghostscript/*/lib/viewjpeg.ps \
+         -c "($job/image.jpg) viewJPEG showpage" ;;
+    *) echo "ERROR: Unsupported type $CONTENT_TYPE" >&2; return 1 ;;
+  esac
+}
+render_job "$@" | /opt/libexec/hp-m1132/foo2zjs-hp -z 2 -P -L 0 -r 1200x600 -g "$geo" -p "$code" -s 7 -m 1 -T 3 -n 1 > "$job/output.zjs"
+[ -s "$job/output.zjs" ] || exit 1
+while [ "$copies" -gt 0 ]; do
+  cat "$job/output.zjs"
+  copies=$((copies-1))
+done

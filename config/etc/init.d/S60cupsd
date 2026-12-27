@@ -1,0 +1,19 @@
+#!/bin/sh
+
+ENABLED=yes
+PROCS=cupsd
+ARGS=""
+PREARGS=""
+DESC=$PROCS
+PATH=/opt/sbin:/opt/bin:/opt/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Wait briefly for the upstream Wi-Fi address on boot.
+if [ "$1" = start ]; then
+    n=0
+    until ip -4 addr show dev apcli0 2>/dev/null | grep -Fq "inet @IP@/"; do
+        [ "$n" -lt 30 ] || break
+        sleep 1
+        n=$((n+1))
+    done
+fi
+. /opt/etc/init.d/rc.func

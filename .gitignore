@@ -1,0 +1,6 @@
+build/
+__pycache__/
+*.tmp
+.DS_Store
+/AirPrint-HP-M1132.command
+/build-base.command

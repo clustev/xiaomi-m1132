@@ -1,0 +1,28 @@
+name: Publish AirPrint 1.0.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'clustev/xiaomi-m1132'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify
+        run: |
+          cat bundle/part-?? > AirPrint-HP-M1132.command
+          sha256sum --check SHA256SUMS
+          python3 tests/check.py
+          python3 tests/swap.py
+      - name: Publish verified macOS installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 AirPrint-HP-M1132.command SHA256SUMS \
+            --target "$GITHUB_SHA" --title "AirPrint для Xiaomi Mi Mini и HP M1132 · 1.0.0" \
+            --notes "Скачайте оба файла. На Mac выполните проверку SHA-256 и запустите установщик через bash. Порядок восстановления и требования к Padavan приведены в README."

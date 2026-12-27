@@ -1,0 +1,23 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name>HP LaserJet M1132</name>
+  <service protocol="ipv4">
+    <type>_ipp._tcp</type>
+    <subtype>_universal._sub._ipp._tcp</subtype>
+    <port>631</port>
+    <txt-record>txtvers=1</txt-record>
+    <txt-record>qtotal=1</txt-record>
+    <txt-record>rp=printers/HP_M1132</txt-record>
+    <txt-record>ty=HP LaserJet Professional M1132 MFP</txt-record>
+    <txt-record>product=(HP LaserJet Professional M1132 MFP)</txt-record>
+    <txt-record>note=Xiaomi Mi Mini</txt-record>
+    <txt-record>pdl=application/pdf,image/urf,image/jpeg</txt-record>
+    <txt-record>URF=W8,CP1,IS1,MT1,RS300-600</txt-record>
+    <txt-record>Color=F</txt-record>
+    <txt-record>Duplex=F</txt-record>
+    <txt-record>Scan=F</txt-record>
+    <txt-record>UUID=@UUID@</txt-record>
+    <txt-record>priority=0</txt-record>
+  </service>
+</service-group>

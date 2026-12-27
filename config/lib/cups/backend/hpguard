@@ -1,0 +1,35 @@
+#!/bin/sh
+# CUPS backend for a single USB HP on the Padavan print server.
+[ "$#" -gt 0 ] || exit 0
+set -eu
+set -o pipefail
+umask 077
+export PATH=/opt/bin:/opt/sbin:/bin:/usr/bin
+dir=/opt/var/spool/hp-m1132
+file=$dir/job-$$
+trap 'rm -f "$file" "$file.state"' EXIT
+trap 'exit 5' INT TERM HUP
+[ "$#" -ne 6 ] || exec < "$6"
+cat > "$file" || exit 5
+[ -s "$file" ] || exit 5
+[ -c /dev/usb/lp0 ] || { echo "ERROR: HP USB printer is offline. Job canceled." >&2; exit 5; }
+# Skip the PJL preamble with a changing JobAttr4 date. Match consecutive jobs only.
+key=$( { printf '%s\n' "$2"; tail -c +161 "$file"; } | openssl dgst -sha256 ) || exit 5
+read uptime rest < /proc/uptime
+now=${uptime%%.*}
+dup=no
+if [ -r "$dir/last" ] && read then_s prior < "$dir/last"; then
+  if [ "$prior" = "$key" ] && [ "$now" -ge "$then_s" ] && [ "$((now-then_s))" -lt 90 ]; then
+    dup=yes
+  fi
+fi
+if [ "$dup" = no ]; then
+  export DEVICE_URI='socket://127.0.0.1:9100/?waiteof=false&contimeout=10'
+  /opt/lib/cups/backend/socket "$1" "$2" "$3" 1 "$5" < "$file" || exit 5
+else
+  echo "INFO: Suppressed duplicate print within 90 seconds." >&2
+fi
+read uptime rest < /proc/uptime
+printf '%s %s\n' "${uptime%%.*}" "$key" > "$file.state"
+mv -f "$file.state" "$dir/last"
+exit 0
