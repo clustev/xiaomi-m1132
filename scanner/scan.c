@@ -80,11 +80,17 @@ static void release_hp(void){
  if(claimed)ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface);
  if(fd>=0)close(fd);
 }
-static int image(unsigned width,unsigned height,unsigned channels){
+static int image(unsigned width,unsigned scan_height,unsigned output_height,unsigned channels){
  u32 h[8];unsigned rows=0,stride=0,carry=0;u8 line[8192*3];
  while(!stop){
  if(packet(h,25000))return 1;
- if(h[1]==12){scanning=0;fprintf(stderr,"image %ux%u channels=%u\n",width,rows,channels);return !rows||rows!=height||fflush(stdout);}
+ if(h[1]==12){
+ scanning=0;fprintf(stderr,"image %ux%u channels=%u\n",width,rows,channels);
+ if(!rows||rows!=scan_height||output_height<scan_height)return 1;
+ memset(row,255,width*channels);
+ while(rows<output_height){if(fwrite(row,channels,width,stdout)!=width)return 1;rows++;}
+ return fflush(stdout);
+ }
  if(h[1]==4){scanning=0;return 1;}
  if(h[1]==24){if(sendmsg_hp(24,NULL))return 1;continue;}
  if(h[1]!=5)continue;
@@ -94,14 +100,14 @@ static int image(unsigned width,unsigned height,unsigned channels){
  if(b[3]!=1||b[0]!=(channels==3?10:6)||!b[5]||b[5]>8192)return 1;
  if(!stride){
  stride=b[5];if(width>stride)width=stride;
- printf("P%u\n%u %u\n255\n",channels==3?6:5,width,height);
+ printf("P%u\n%u %u\n255\n",channels==3?6:5,width,output_height);
  }
  if(b[5]!=stride)return 1;
  for(unsigned p=24;p<h[5];){
  unsigned n=stride*channels-carry;if(n>h[5]-p)n=h[5]-p;
  memcpy(line+carry,body+p,n);carry+=n;p+=n;
  if(carry<stride*channels)continue;
- carry=0;if(rows>=height)continue;
+ carry=0;if(rows>=scan_height)continue;
  if(channels==3)for(unsigned x=0;x<width;x++){row[3*x]=line[stride+x];row[3*x+1]=line[2*stride+x];row[3*x+2]=line[x];}
  if(fwrite(channels==3?row:line,channels,width,stdout)!=width)return 1;
  rows++;
@@ -121,8 +127,9 @@ int main(int argc,char **argv){
  if((!probe&&command(8,NULL))||command(6,v))return 1;
  if(probe){printf("HP M1132 interface=2 dpi=%u limits=%u,%u,%u,%u color=%u\n",v[3],v[20],v[21],v[22],v[23],v[24]);return 0;}
  unsigned dpi=atoi(argv[1]),rgb=atoi(argv[2]),x=atoi(argv[3]),y=atoi(argv[4]),w=atoi(argv[5]),h=atoi(argv[6]);
- if((dpi!=150&&dpi!=300)||rgb>1||x>=850||y>=1122||w>850-x||h>1122-y||!w||!h||x+w>v[23]||y+h>v[22])return 2;
- v[3]=dpi;v[16]=y;v[17]=x;v[18]=y+h;v[19]=x+w;v[24]=rgb;
+ if((dpi!=150&&dpi!=300)||rgb>1||x>=850||y>=1122||w>850-x||h>1169-y||!w||!h||x+w>v[23]||y+h>3508/3)return 2;
+ unsigned scan_height=h<1122-y?h:1122-y;
+ v[3]=dpi;v[16]=y;v[17]=x;v[18]=y+scan_height;v[19]=x+w;v[24]=rgb;
  if(stop||command(7,v)||stop||command(2,NULL))return 1;
- scanning=1;return image(w*dpi/100,h*dpi/100,rgb?3:1);
+ scanning=1;return image(w*dpi/100,scan_height*dpi/100,h*dpi/100,rgb?3:1);
 }
