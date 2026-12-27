@@ -1,4 +1,4 @@
-name: Publish AirPrint and AirScan 2.0.0
+name: Publish AirPrint and AirScan 2.0.1
 on:
   push:
     branches: [main]
@@ -12,17 +12,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - name: Assemble and verify
+          persist-credentials: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          check-latest: false
+      - name: Build AirScan binaries
+        run: |
+          curl -fsSL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o "$RUNNER_TEMP/zig.tar.xz"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+          sh scanner/build.sh
+      - name: Assemble and verify the offline installer
         run: |
           cat bundle/part-?? > AirPrint-HP-M1132.command
           sha256sum --check SHA256SUMS
-          python3 tests/check.py
-          python3 tests/swap.py
+          python3 installer/build.py
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('.')
+          blob = (root / 'AirPrint-HP-M1132.command').read_bytes()
+          parts = root / 'bundle'
+          for path in parts.glob('part-??'):
+              path.unlink()
+          for index, offset in enumerate(range(0, len(blob), 3_000_000)):
+              suffix = chr(97 + index // 26) + chr(97 + index % 26)
+              (parts / f'part-{suffix}').write_bytes(blob[offset:offset + 3_000_000])
+          PY
+          sha256sum --check SHA256SUMS
+          bash ./AirPrint-HP-M1132.command --verify
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add SHA256SUMS bundle/part-??
+          git commit -m 'Update offline AirScan installer bundle to v2.0.1'
+          git push origin HEAD:main
       - name: Publish verified macOS installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v2.0.0 AirPrint-HP-M1132.command SHA256SUMS \
-            --target "$GITHUB_SHA" --title "AirPrint + AirScan для Xiaomi Mi Mini и HP M1132 · 2.0.0" \
-            --notes "Скачайте оба файла. На Mac выполните проверку SHA-256 и запустите установщик через bash. Порядок восстановления и требования к Padavan приведены в README."
+          gh release create v2.0.1 AirPrint-HP-M1132.command SHA256SUMS \
+            --target "$(git rev-parse HEAD)" --title "AirPrint + AirScan для Xiaomi Mi Mini и HP M1132 · 2.0.1" \
+            --notes "AirScan: обычные листовые форматы от A5 до A4; добавлен размер страницы A4, мелкие форматы скрыты границей минимального размера. См. README об ограничении физической области сканирования. На Mac проверьте SHA-256 перед запуском."
