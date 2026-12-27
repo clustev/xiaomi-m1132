@@ -72,8 +72,8 @@ func capabilities() string {
 	return xml.Header + "<scan:ScannerCapabilities " + ns + ">" + version +
 		"<pwg:MakeAndModel>" + model + "</pwg:MakeAndModel><pwg:SerialNumber>M1132-" + uuid[:12] + "</pwg:SerialNumber><scan:UUID>" + uuid + "</scan:UUID>" +
 		`<scan:Platen><scan:PlatenInputCaps>
- <scan:MinWidth>48</scan:MinWidth><scan:MaxWidth>2550</scan:MaxWidth>
- <scan:MinHeight>48</scan:MinHeight><scan:MaxHeight>3366</scan:MaxHeight>
+ <scan:MinWidth>1748</scan:MinWidth><scan:MaxWidth>2550</scan:MaxWidth>
+ <scan:MinHeight>1748</scan:MinHeight><scan:MaxHeight>3508</scan:MaxHeight>
  <scan:MaxScanRegions>1</scan:MaxScanRegions><scan:SettingProfiles><scan:SettingProfile>
  <scan:ColorModes><scan:ColorMode>RGB24</scan:ColorMode><scan:ColorMode>Grayscale8</scan:ColorMode></scan:ColorModes>
  <scan:DocumentFormats><pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat><pwg:DocumentFormat>application/pdf</pwg:DocumentFormat>
@@ -131,15 +131,15 @@ func makeJob(s settings, owner string) *job {
 	} else if s.Color != "Grayscale8" {
 		return nil
 	}
-	r := region{0, 0, 2550, 3366}
+	r := region{0, 0, 2480, 3508}
 	if len(s.Regions) > 0 {
 		r = s.Regions[0]
 	}
-	if r.X < 0 || r.Y < 0 || r.X > 2502 || r.Y > 3318 || r.Width < 48 || r.Height < 48 || r.Width > 2550 || r.Height > 3508 {
+	if r.X < 0 || r.Y < 0 || r.X > 802 || r.Y > 1760 || r.Width < 1748 || r.Height < 1748 || r.Width > 2550 || r.Height > 3508 || r.X+r.Width > 2550 || r.Y+r.Height > 3508 {
 		return nil
 	}
 	x, y := (r.X+1)/3, (r.Y+1)/3
-	w, h := min((r.Width+1)/3, 850-x), min((r.Height+1)/3, 1122-y)
+	w, h := min((r.Width+1)/3, 850-x), min((r.Height+1)/3, 1169-y)
 	id := make([]byte, 16)
 	rand.Read(id)
 	id[6] = id[6]&15 | 64
@@ -325,7 +325,7 @@ const page = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="v
 <label>Разрешение<select name="dpi"><option>150</option><option>300</option></select></label>
 <label>Формат<select name="format"><option value="application/pdf">PDF</option><option value="image/jpeg">JPEG</option></select></label>
 <button>Сканировать лист</button></form>
-<p>Положите оригинал лицевой стороной вниз. Нажмите кнопку один раз и дождитесь открытия файла. На iPhone используйте «Поделиться» → «Сохранить в Файлы».</p>
+<p>Положите оригинал лицевой стороной вниз. Скан сохраняется на странице A4; нижняя полоса около 12 мм может быть белой из-за предела области сканирования. Нажмите кнопку один раз и дождитесь открытия файла. На iPhone используйте «Поделиться» → «Сохранить в Файлы».</p>
 <p>Скан доступен для скачивания один раз. Подключение по HTTP работает в локальной сети без шифрования.</p></main></html>`
 
 func handle(w http.ResponseWriter, r *http.Request) {
