@@ -4,8 +4,8 @@ set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 077
 host=${2:-}
-bytes=35050660
-expected=c68bb1f308685a0afef33cec58906625bb3a89961272bd7a61291a96991ee449
+bytes=37402554
+expected=95dd635065a977f26a6961a2de26468a970f81e75262eb3aca9b6e0d8a582403
 mode=${1:-menu}
 case "$mode" in
 --help|-h)
@@ -16,7 +16,7 @@ menu|--test|--check|--verify) ;;
 *) echo "Справка — $0 --help"; exit 2 ;;
 esac
 payload(){ /usr/bin/tail -c "$bytes" "$0"; }
-echo "HP LaserJet M1132  •  AirPrint для Xiaomi Mi Mini"
+echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0 для Xiaomi Mi Mini"
 echo "Проверяю целостность встроенного архива…"
 digest=$(payload | /usr/bin/shasum -a 256)
 [ "${digest%% *}" = "$expected" ] || { echo "Файл повреждён. Используйте исходную копию."; exit 1; }
@@ -78,6 +78,13 @@ saved(){
     grep -Fqx "Listen $host:631" "$1/etc/cups/cupsd.conf" &&
     grep -q '^PreserveJobHistory 900' "$1/etc/cups/cupsd.conf"
 }
+scan_ready(){
+    [ -x "$1/etc/init.d/S65hp-airscan" ] && [ -f "$1/etc/avahi/services/hp-airscan.service" ] &&
+    [ -x "$1/libexec/hp-airscan/hp-scan" ] && [ -x "$1/libexec/hp-airscan/hp-broker" ] &&
+    [ -x "$1/libexec/hp-airscan/airscan" ] && [ -x "$1/libexec/hp-airscan/cjpeg" ]
+}
+scanned=no
+if scan_ready "$dest"; then scanned=yes; fi
 current=no
 if saved "$dest"; then current=yes; fi
 oldopt=$(nvram get optw_enable)
@@ -94,9 +101,10 @@ settings(){
 case "$mode" in
 check)
     echo "Xiaomi Mi Mini  •  $usb  •  свободно $(df -k "$usb" | awk 'END{print int($4/1024)}') МБ"
-    echo "ENTWARE=$active AIRPRINT=$current READY=$ready"
+    echo "ENTWARE=$active AIRPRINT=$current AIRSCAN=$scanned READY=$ready"
     echo "Padavan  optw_enable=$oldopt  rawd_enable=$oldraw"
     if [ -c /dev/usb/lp0 ]; then echo "Принтер подключён по USB."; else echo "USB-принтер сейчас не подключён или выключен."; fi
+    if [ "$scanned" = yes ] && pidof airscan >/dev/null; then echo "Служба AirScan запущена на http://$host:18132/"; fi
     if [ "$ready" = yes ]; then
         PATH=/opt/bin:/opt/sbin:$PATH /opt/bin/lpstat -p HP_M1132 -a HP_M1132 || echo "Проверьте очередь CUPS."
     fi
@@ -132,7 +140,7 @@ d=$stage/opt
 mkdir "$d"
 chmod 755 "$d"
 (umask 022; cd "$d"; /bin/tar xzf "$stage/opt.tgz")
-for file in etc/cups/cupsd.conf etc/cups/printers.conf etc/avahi/services/hp-m1132.service etc/init.d/S60cupsd; do
+for file in etc/cups/cupsd.conf etc/cups/printers.conf etc/avahi/services/hp-m1132.service etc/init.d/S60cupsd etc/avahi/services/hp-airscan.service; do
     sed -i "s/@IP@/$host/g; s/@NET@/$network/g; s/@UUID@/$uuid/g" "$d/$file"
 done
 for f in group passwd shadow shells; do ln -s "/etc/$f" "$d/etc/$f"; done
@@ -141,12 +149,12 @@ chown 0:99 "$d/var/spool/cups" "$d/var/spool/cups/tmp" "$d/var/cache/cups"
 chmod 1770 "$d/var/spool/cups/tmp"
 chmod 1777 "$d/tmp"
 chmod 700 "$d/var/spool/hp-m1132"
-saved "$d" || fail "Не прошла проверка комплекта."
+scan_ready "$d" && saved "$d" || fail "Не прошла проверка комплекта."
 for f in bin/gs bin/grep lib/cups/backend/socket lib/cups/backend/hpguard etc/init.d/rc.unslung; do
     [ -x "$d/$f" ] || [ -L "$d/$f" ] || fail "Нет $f"
 done
-for f in lib/cups/backend/hpguard lib/cups/filter/hp-m1132 etc/init.d/S60cupsd; do sh -n "$d/$f"; done
-echo "Проверены драйвер HP, CUPS, Avahi, очередь и защита от дублей."
+for f in lib/cups/backend/hpguard lib/cups/filter/hp-m1132 etc/init.d/S60cupsd etc/init.d/S65hp-airscan; do sh -n "$d/$f"; done
+echo "Проверены AirScan, драйвер HP, CUPS, Avahi, очередь и защита от дублей."
 if [ "$mode" = test ]; then echo "Пробная распаковка прошла. Активный opt и настройки не изменены."; exit 0; fi
 [ ! -e "$backup" ] && [ ! -L "$backup" ] || fail "Имя резервной копии занято."
 if [ -d "$dest" ]; then
@@ -158,7 +166,7 @@ mv "$d" "$dest"
 moved=no
 settings || fail "Файлы установлены. Включите Entware и RAW 9100 вручную."
 sync
-echo "AirPrint установлен на флешку."
+echo "AirPrint и AirScan установлены на флешку."
 PADAVAN_SCRIPT
 runrouter(){
     /usr/bin/ssh -T -S "$tmp/link" -o ControlMaster=auto -o ControlPersist=90s -o ConnectTimeout=10 -o ServerAliveInterval=15 -o StrictHostKeyChecking=ask -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o UpdateHostKeys=no -o ForwardAgent=no -o ClearAllForwardings=yes "$who@$host" "mode=$1
@@ -176,8 +184,9 @@ esac
 echo
 if [[ "$report" == *"READY=yes"* ]]; then echo "Службы запущены. Если печать работает, просто нажмите Enter для выхода."; fi
 echo "Enter — выйти без изменений"
-echo "1 — включить автозапуск Entware и RAW 9100, сохранив установленный AirPrint"
-echo "2 — развернуть весь комплект на флешке и включить автозапуск и RAW 9100"
+echo "1 — включить автозапуск Entware и RAW 9100, сохранив установленный комплект"
+echo "При полной установке все устройства в этой подсети /24 получат доступ к сканированию по HTTP без пароля."
+echo "2 — развернуть AirPrint + AirScan на флешке и включить автозапуск и RAW 9100"
 echo "3 — пробная распаковка без изменения работающей системы"
 read -r -p "Ваш выбор > " action
 case "$action" in
@@ -193,6 +202,7 @@ case "$action" in
 3) payload | runrouter test; exit 0 ;;
 *) exit 0 ;;
 esac
+echo "Сканирование доступно для всей локальной сети /24 без пароля и шифрования."
 echo "Перезагрузите Xiaomi через веб-интерфейс с подключёнными флешкой и HP."
 echo "После загрузки снова запустите файл для проверки. На iPhone выбирайте HP LaserJet M1132."
 exit 0

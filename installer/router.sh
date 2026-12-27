@@ -30,6 +30,13 @@ saved(){
     grep -Fqx "Listen $host:631" "$1/etc/cups/cupsd.conf" &&
     grep -q '^PreserveJobHistory 900' "$1/etc/cups/cupsd.conf"
 }
+scan_ready(){
+    [ -x "$1/etc/init.d/S65hp-airscan" ] && [ -f "$1/etc/avahi/services/hp-airscan.service" ] &&
+    [ -x "$1/libexec/hp-airscan/hp-scan" ] && [ -x "$1/libexec/hp-airscan/hp-broker" ] &&
+    [ -x "$1/libexec/hp-airscan/airscan" ] && [ -x "$1/libexec/hp-airscan/cjpeg" ]
+}
+scanned=no
+if scan_ready "$dest"; then scanned=yes; fi
 current=no
 if saved "$dest"; then current=yes; fi
 oldopt=$(nvram get optw_enable)
@@ -46,9 +53,10 @@ settings(){
 case "$mode" in
 check)
     echo "Xiaomi Mi Mini  •  $usb  •  свободно $(df -k "$usb" | awk 'END{print int($4/1024)}') МБ"
-    echo "ENTWARE=$active AIRPRINT=$current READY=$ready"
+    echo "ENTWARE=$active AIRPRINT=$current AIRSCAN=$scanned READY=$ready"
     echo "Padavan  optw_enable=$oldopt  rawd_enable=$oldraw"
     if [ -c /dev/usb/lp0 ]; then echo "Принтер подключён по USB."; else echo "USB-принтер сейчас не подключён или выключен."; fi
+    if [ "$scanned" = yes ] && pidof airscan >/dev/null; then echo "Служба AirScan запущена на http://$host:18132/"; fi
     if [ "$ready" = yes ]; then
         PATH=/opt/bin:/opt/sbin:$PATH /opt/bin/lpstat -p HP_M1132 -a HP_M1132 || echo "Проверьте очередь CUPS."
     fi
@@ -84,7 +92,7 @@ d=$stage/opt
 mkdir "$d"
 chmod 755 "$d"
 (umask 022; cd "$d"; /bin/tar xzf "$stage/opt.tgz")
-for file in etc/cups/cupsd.conf etc/cups/printers.conf etc/avahi/services/hp-m1132.service etc/init.d/S60cupsd; do
+for file in etc/cups/cupsd.conf etc/cups/printers.conf etc/avahi/services/hp-m1132.service etc/init.d/S60cupsd etc/avahi/services/hp-airscan.service; do
     sed -i "s/@IP@/$host/g; s/@NET@/$network/g; s/@UUID@/$uuid/g" "$d/$file"
 done
 for f in group passwd shadow shells; do ln -s "/etc/$f" "$d/etc/$f"; done
@@ -93,12 +101,12 @@ chown 0:99 "$d/var/spool/cups" "$d/var/spool/cups/tmp" "$d/var/cache/cups"
 chmod 1770 "$d/var/spool/cups/tmp"
 chmod 1777 "$d/tmp"
 chmod 700 "$d/var/spool/hp-m1132"
-saved "$d" || fail "Не прошла проверка комплекта."
+scan_ready "$d" && saved "$d" || fail "Не прошла проверка комплекта."
 for f in bin/gs bin/grep lib/cups/backend/socket lib/cups/backend/hpguard etc/init.d/rc.unslung; do
     [ -x "$d/$f" ] || [ -L "$d/$f" ] || fail "Нет $f"
 done
-for f in lib/cups/backend/hpguard lib/cups/filter/hp-m1132 etc/init.d/S60cupsd; do sh -n "$d/$f"; done
-echo "Проверены драйвер HP, CUPS, Avahi, очередь и защита от дублей."
+for f in lib/cups/backend/hpguard lib/cups/filter/hp-m1132 etc/init.d/S60cupsd etc/init.d/S65hp-airscan; do sh -n "$d/$f"; done
+echo "Проверены AirScan, драйвер HP, CUPS, Avahi, очередь и защита от дублей."
 if [ "$mode" = test ]; then echo "Пробная распаковка прошла. Активный opt и настройки не изменены."; exit 0; fi
 [ ! -e "$backup" ] && [ ! -L "$backup" ] || fail "Имя резервной копии занято."
 if [ -d "$dest" ]; then
@@ -110,4 +118,4 @@ mv "$d" "$dest"
 moved=no
 settings || fail "Файлы установлены. Включите Entware и RAW 9100 вручную."
 sync
-echo "AirPrint установлен на флешку."
+echo "AirPrint и AirScan установлены на флешку."

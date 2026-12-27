@@ -32,6 +32,10 @@ def assemble(source):
         if f.is_file():
             overrides['libexec/hp-m1132/' + binary] = f
 
+    for binary in ('airscan', 'hp-scan', 'hp-broker'):
+        f = ROOT / 'build' / binary
+        if f.is_file():
+            overrides['libexec/hp-airscan/' + binary] = f
     out = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(read_payload(source)), mode='r:*') as archive, \
          gzip.GzipFile(fileobj=out, mode='wb', mtime=0) as compressed, \

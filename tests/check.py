@@ -24,7 +24,7 @@ with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
     for f in (ROOT / 'config').rglob('*'):
         if f.is_file():
             assert archive.extractfile(f.relative_to(ROOT / 'config').as_posix()).read() == f.read_bytes()
-    for path in ('etc/cups/printers.conf','etc/avahi/services/hp-m1132.service'):
+    for path in ('etc/cups/printers.conf','etc/avahi/services/hp-m1132.service','etc/avahi/services/hp-airscan.service'):
         assert b'@UUID@' in archive.extractfile(path).read()
     assert b'Listen @IP@:631' in archive.extractfile('etc/cups/cupsd.conf').read()
     assert b'Allow from @NET@/24' in archive.extractfile('etc/cups/cupsd.conf').read()

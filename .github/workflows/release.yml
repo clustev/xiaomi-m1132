@@ -1,4 +1,4 @@
-name: Publish AirPrint 1.0.0
+name: Publish AirPrint and AirScan 2.0.0
 on:
   push:
     branches: [main]
@@ -23,6 +23,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0 AirPrint-HP-M1132.command SHA256SUMS \
-            --target "$GITHUB_SHA" --title "AirPrint для Xiaomi Mi Mini и HP M1132 · 1.0.0" \
+          gh release create v2.0.0 AirPrint-HP-M1132.command SHA256SUMS \
+            --target "$GITHUB_SHA" --title "AirPrint + AirScan для Xiaomi Mi Mini и HP M1132 · 2.0.0" \
             --notes "Скачайте оба файла. На Mac выполните проверку SHA-256 и запустите установщик через bash. Порядок восстановления и требования к Padavan приведены в README."

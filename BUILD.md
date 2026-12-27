@@ -2,7 +2,7 @@
 
 ## Восстановление установщика из репозитория
 
-В Git хранятся 12 последовательных частей одного файла. Скачайте [ZIP репозитория](https://github.com/clustev/xiaomi-m1132/archive/refs/heads/main.zip) или клонируйте его. В корне распакованного проекта на Mac выполните команды ниже. Для этой операции интернет уже не нужен.
+В Git хранятся 13 последовательных частей одного файла. Скачайте [ZIP репозитория](https://github.com/clustev/xiaomi-m1132/archive/refs/heads/main.zip) или клонируйте его. В корне распакованного проекта на Mac выполните команды ниже. Для этой операции интернет уже не нужен.
 
 ```bash
 cat bundle/part-?? > AirPrint-HP-M1132.command
@@ -35,6 +35,14 @@ bash ./AirPrint-HP-M1132.command --verify
 - [hp-raster.c](driver/hp-raster.c) построчно преобразует Apple Raster в PBM. Очередь объявляет монохромный W8 с разрешением 300 и 600 dpi.
 - [foo2zjs](driver/foo2zjs/) создаёт ZjStream для HP. Сетевой вариант происходит из [HP M1132 Driver для macOS](https://github.com/clustev/HP-M1132-MacOS-ARM-driver), снимок `6e6f083b235b`. В нём убраны пять PJL-запросов состояния для одностороннего RAW-соединения. Исходники включают JBIG Маркуса Куна. См. [COPYING](driver/foo2zjs/COPYING) и [GPL v2](driver/foo2zjs/GPL-2.0.txt).
 - [hpguard](config/lib/cups/backend/hpguard) сравнивает имя пользователя и данные потока после первых 160 байт, где меняется время PJL. Он помнит только последний результат. Отсутствие повторной передачи не гарантирует, что физическая печать была успешной.
+
+## AirScan
+
+В каталоге [scanner](scanner/) находятся [драйвер USB](scanner/scan.c), [процесс для доступа к USB](scanner/broker.c) и [HTTP-сервер eSCL](scanner/main.go). Сервер и веб-форма написаны на Go без внешних модулей. Для пересборки этих трёх файлов нужны Zig 0.14.1 и Go 1.24.13. Запустите `sh scanner/build.sh`, затем `python3 installer/build.py`. В составе образа также есть `cjpeg` из Entware `libjpeg-turbo-utils 3.1.1-2`. Он использует библиотеку JPEG из основной системы.
+
+Описание протокола и исходные проекты для сверки · [M1132 USB scan protocol](https://github.com/F1f0mp4/m1132-scan/blob/main/PROTOCOL.md) · [M1132 для Apple Silicon](https://github.com/tema-mazy/apple-silicon-hp-mf1132) · [HP M1132 Driver для macOS](https://github.com/clustev/HP-M1132-MacOS-ARM-driver) · [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.1.1).
+
+Проверки на устройстве выполняйте с пустым стеклом или листом без личных данных. Самостоятельная команда `/opt/libexec/hp-airscan/hp-scan probe` читает настройки по USB. Запускайте её только при свободном сканере. Команда не сканирует и не печатает.
 
 ## Сторонние компоненты
 

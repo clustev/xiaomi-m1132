@@ -16,7 +16,7 @@ menu|--test|--check|--verify) ;;
 *) echo "Справка — $0 --help"; exit 2 ;;
 esac
 payload(){ /usr/bin/tail -c "$bytes" "$0"; }
-echo "HP LaserJet M1132  •  AirPrint для Xiaomi Mi Mini"
+echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0 для Xiaomi Mi Mini"
 echo "Проверяю целостность встроенного архива…"
 digest=$(payload | /usr/bin/shasum -a 256)
 [ "${digest%% *}" = "$expected" ] || { echo "Файл повреждён. Используйте исходную копию."; exit 1; }
@@ -64,8 +64,9 @@ esac
 echo
 if [[ "$report" == *"READY=yes"* ]]; then echo "Службы запущены. Если печать работает, просто нажмите Enter для выхода."; fi
 echo "Enter — выйти без изменений"
-echo "1 — включить автозапуск Entware и RAW 9100, сохранив установленный AirPrint"
-echo "2 — развернуть весь комплект на флешке и включить автозапуск и RAW 9100"
+echo "1 — включить автозапуск Entware и RAW 9100, сохранив установленный комплект"
+echo "При полной установке все устройства в этой подсети /24 получат доступ к сканированию по HTTP без пароля."
+echo "2 — развернуть AirPrint + AirScan на флешке и включить автозапуск и RAW 9100"
 echo "3 — пробная распаковка без изменения работающей системы"
 read -r -p "Ваш выбор > " action
 case "$action" in
@@ -81,6 +82,7 @@ case "$action" in
 3) payload | runrouter test; exit 0 ;;
 *) exit 0 ;;
 esac
+echo "Сканирование доступно для всей локальной сети /24 без пароля и шифрования."
 echo "Перезагрузите Xiaomi через веб-интерфейс с подключёнными флешкой и HP."
 echo "После загрузки снова запустите файл для проверки. На iPhone выбирайте HP LaserJet M1132."
 exit 0
