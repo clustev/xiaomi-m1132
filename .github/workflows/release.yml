@@ -22,6 +22,7 @@ jobs:
           curl -fsSL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o "$RUNNER_TEMP/zig.tar.xz"
           tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/zig-x86_64-linux-0.14.1:$PATH"
           sh scanner/build.sh
       - name: Assemble and verify the offline installer
         run: |
