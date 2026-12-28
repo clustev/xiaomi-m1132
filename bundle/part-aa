@@ -4,8 +4,8 @@ set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 077
 host=${2:-}
-bytes=37403473
-expected=ba4f061f66d68fe4d5f16e2745ba77a6ce8c18598b45bdddd24b6141a7729549
+bytes=37403806
+expected=39c804470dca7e0886f9c9b8a5d7a923df6a03915a6827513fc8d4c303758129
 mode=${1:-menu}
 case "$mode" in
 --help|-h)
@@ -16,7 +16,7 @@ menu|--test|--check|--verify) ;;
 *) echo "Справка — $0 --help"; exit 2 ;;
 esac
 payload(){ /usr/bin/tail -c "$bytes" "$0"; }
-echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.2 для Xiaomi Mi Mini"
+echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.3 для Xiaomi Mi Mini"
 echo "Проверяю целостность встроенного архива…"
 digest=$(payload | /usr/bin/shasum -a 256)
 [ "${digest%% *}" = "$expected" ] || { echo "Файл повреждён. Используйте исходную копию."; exit 1; }

@@ -334,7 +334,7 @@ const page = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="v
 <label>Разрешение<select name="dpi"><option>150</option><option>300</option></select></label>
 <label>Формат<select name="format"><option value="application/pdf">PDF</option><option value="image/jpeg">JPEG</option></select></label>
 <button>Сканировать лист</button></form>
-<p>Положите оригинал лицевой стороной вниз. Скан сохраняется на странице A4; нижняя полоса около 12 мм может быть белой из-за предела области сканирования. Нажмите кнопку один раз и дождитесь открытия файла. На iPhone используйте «Поделиться» → «Сохранить в Файлы».</p>
+<p>Положите лист A4 лицевой стороной вниз и выровняйте по метке на стекле. Нажмите кнопку один раз и дождитесь открытия файла. На iPhone используйте «Поделиться» → «Сохранить в Файлы».</p>
 <p>Скан доступен для скачивания один раз. Подключение по HTTP работает в локальной сети без шифрования.</p></main></html>`
 
 func handle(w http.ResponseWriter, r *http.Request) {

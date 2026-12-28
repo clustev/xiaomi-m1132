@@ -16,7 +16,7 @@ menu|--test|--check|--verify) ;;
 *) echo "Справка — $0 --help"; exit 2 ;;
 esac
 payload(){ /usr/bin/tail -c "$bytes" "$0"; }
-echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.2 для Xiaomi Mi Mini"
+echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.3 для Xiaomi Mi Mini"
 echo "Проверяю целостность встроенного архива…"
 digest=$(payload | /usr/bin/shasum -a 256)
 [ "${digest%% *}" = "$expected" ] || { echo "Файл повреждён. Используйте исходную копию."; exit 1; }
