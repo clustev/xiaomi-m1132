@@ -127,9 +127,13 @@ int main(int argc,char **argv){
  if((!probe&&command(8,NULL))||command(6,v))return 1;
  if(probe){printf("HP M1132 interface=2 dpi=%u limits=%u,%u,%u,%u color=%u\n",v[3],v[20],v[21],v[22],v[23],v[24]);return 0;}
  unsigned dpi=atoi(argv[1]),rgb=atoi(argv[2]),x=atoi(argv[3]),y=atoi(argv[4]),w=atoi(argv[5]),h=atoi(argv[6]);
- if((dpi!=150&&dpi!=300)||rgb>1||x>=850||y>=1122||w>850-x||h>1169-y||!w||!h||x+w>v[23]||y+h>3508/3)return 2;
+ if((dpi!=150&&dpi!=300)||rgb>1||x>=850||y>=1122||w>850-x||h>1169-y||!w||!h)return 2;
  unsigned scan_height=h<1122-y?h:1122-y;
+ if(y<v[20]||x<v[21]||y+scan_height>v[22]||x+w>v[23])return 2;
+ /* A4 is 3508 eSCL units. Rounding to 1169 hundredths loses one
+    row at both supported resolutions. Only pad beyond the scan limit. */
+ unsigned output_rows=(y==0&&h==1169)?3508*dpi/300:h*dpi/100;
  v[3]=dpi;v[16]=y;v[17]=x;v[18]=y+scan_height;v[19]=x+w;v[24]=rgb;
  if(stop||command(7,v)||stop||command(2,NULL))return 1;
- scanning=1;return image(w*dpi/100,scan_height*dpi/100,h*dpi/100,rgb?3:1);
+ scanning=1;return image(w*dpi/100,scan_height*dpi/100,output_rows,rgb?3:1);
 }

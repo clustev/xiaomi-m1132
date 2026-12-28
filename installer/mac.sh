@@ -16,7 +16,7 @@ menu|--test|--check|--verify) ;;
 *) echo "Справка — $0 --help"; exit 2 ;;
 esac
 payload(){ /usr/bin/tail -c "$bytes" "$0"; }
-echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.1 для Xiaomi Mi Mini"
+echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.2 для Xiaomi Mi Mini"
 echo "Проверяю целостность встроенного архива…"
 digest=$(payload | /usr/bin/shasum -a 256)
 [ "${digest%% *}" = "$expected" ] || { echo "Файл повреждён. Используйте исходную копию."; exit 1; }
@@ -62,7 +62,7 @@ case "$mode" in
 --test) payload | runrouter test; exit 0 ;;
 esac
 echo
-if [[ "$report" == *"READY=yes"* ]]; then echo "Службы запущены. Если печать работает, просто нажмите Enter для выхода."; fi
+if [[ "$report" == *"READY=yes"* ]]; then echo "Принтер и сканер готовы. Для выхода нажмите Enter."; fi
 echo "Enter — выйти без изменений"
 echo "1 — включить автозапуск Entware и RAW 9100, сохранив установленный комплект"
 echo "При полной установке все устройства в этой подсети /24 получат доступ к сканированию по HTTP без пароля."
@@ -72,6 +72,7 @@ read -r -p "Ваш выбор > " action
 case "$action" in
 1)
     [[ "$report" == *"AIRPRINT=yes"* ]] || { echo "Комплект не найден. Для новой флешки нужен пункт 2."; exit 1; }
+    [[ "$report" == *"AIRSCAN=yes"* ]] || echo "На флешке нет AirScan. Пункт 1 восстановит только печать."
     runrouter reuse </dev/null ;;
 2)
     echo "Текущий opt, включая другие программы Entware, будет перемещён в opt.before-AirPrint-… на той же флешке."
@@ -82,7 +83,9 @@ case "$action" in
 3) payload | runrouter test; exit 0 ;;
 *) exit 0 ;;
 esac
-echo "Сканирование доступно для всей локальной сети /24 без пароля и шифрования."
+if [[ "$action" == 2 || "$report" == *"AIRSCAN=yes"* ]]; then
+    echo "После запуска сканирование будет доступно для всей локальной сети /24 без пароля и шифрования."
+fi
 echo "Перезагрузите Xiaomi через веб-интерфейс с подключёнными флешкой и HP."
 echo "После загрузки снова запустите файл для проверки. На iPhone выбирайте HP LaserJet M1132."
 exit 0

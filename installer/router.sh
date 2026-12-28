@@ -31,7 +31,8 @@ saved(){
     grep -q '^PreserveJobHistory 900' "$1/etc/cups/cupsd.conf"
 }
 scan_ready(){
-    [ -x "$1/etc/init.d/S65hp-airscan" ] && [ -f "$1/etc/avahi/services/hp-airscan.service" ] &&
+    [ -x "$1/etc/init.d/S65hp-airscan" ] &&
+    { [ -f "$1/etc/avahi/services/hp-airscan.service" ] || [ -f "$1/etc/avahi/services/hp-airscan.service.offline" ]; } &&
     [ -x "$1/libexec/hp-airscan/hp-scan" ] && [ -x "$1/libexec/hp-airscan/hp-broker" ] &&
     [ -x "$1/libexec/hp-airscan/airscan" ] && [ -x "$1/libexec/hp-airscan/cjpeg" ]
 }
@@ -41,8 +42,26 @@ current=no
 if saved "$dest"; then current=yes; fi
 oldopt=$(nvram get optw_enable)
 oldraw=$(nvram get rawd_enable)
-ready=no
-if [ "$active" = yes ] && [ "$current" = yes ] && [ "$oldopt" = 2 ] && [ "$oldraw" = 1 ] && pidof cupsd >/dev/null && pidof avahi-daemon >/dev/null; then ready=yes; fi
+hp_connected(){
+    [ -c /dev/usb/lp0 ] || return 1
+    for dev in /sys/bus/usb/devices/*; do
+        [ -d "$dev:1.2" ] || continue
+        [ "$(cat "$dev/idVendor" 2>/dev/null)" = 03f0 ] &&
+        [ "$(cat "$dev/idProduct" 2>/dev/null)" = 042a ] && return 0
+    done
+    return 1
+}
+scanner_state(){
+    if [ "$active" = yes ] && pidof airscan >/dev/null; then
+        xml=$(wget -Y off -T 3 -qO- "http://$host:18132/eSCL/ScannerStatus" 2>/dev/null) || xml=
+        case "$xml" in
+            *'<pwg:State>Processing</pwg:State>'*) echo Processing; return ;;
+            *'<pwg:State>Idle</pwg:State>'*) echo Idle; return ;;
+            *'<pwg:State>Stopped</pwg:State>'*) echo Stopped; return ;;
+        esac
+    fi
+    echo Unavailable
+}
 settings(){
     if [ "$oldopt" != 2 ] || [ "$oldraw" != 1 ]; then
         nvram set optw_enable=2 && nvram set rawd_enable=1 && nvram commit || {
@@ -52,14 +71,26 @@ settings(){
 }
 case "$mode" in
 check)
+    connected=no
+    if hp_connected; then connected=yes; fi
+    state=$(scanner_state)
+    ready=no
+    queue=
+    if [ "$active" = yes ] && [ "$current" = yes ] && pidof cupsd >/dev/null; then
+        queue=$(LC_ALL=C /opt/bin/lpstat -p HP_M1132 -a HP_M1132 2>/dev/null) || queue=
+    fi
+    if [ "$connected" = yes ] && [ "$scanned" = yes ] && [ "$state" = Idle ] &&
+       [ "$oldopt" = 2 ] && [ "$oldraw" = 1 ] && pidof p910nd >/dev/null &&
+       pidof avahi-daemon >/dev/null && pidof hp-broker >/dev/null &&
+       echo "$queue" | grep -q '^HP_M1132 accepting requests' &&
+       echo "$queue" | grep -q '^printer HP_M1132 is idle'; then ready=yes; fi
     echo "Xiaomi Mi Mini  •  $usb  •  свободно $(df -k "$usb" | awk 'END{print int($4/1024)}') МБ"
     echo "ENTWARE=$active AIRPRINT=$current AIRSCAN=$scanned READY=$ready"
     echo "Padavan  optw_enable=$oldopt  rawd_enable=$oldraw"
-    if [ -c /dev/usb/lp0 ]; then echo "Принтер подключён по USB."; else echo "USB-принтер сейчас не подключён или выключен."; fi
-    if [ "$scanned" = yes ] && pidof airscan >/dev/null; then echo "Служба AirScan запущена на http://$host:18132/"; fi
-    if [ "$ready" = yes ]; then
-        PATH=/opt/bin:/opt/sbin:$PATH /opt/bin/lpstat -p HP_M1132 -a HP_M1132 || echo "Проверьте очередь CUPS."
-    fi
+    echo "USB_HP=$connected SCANNER=$state"
+    if [ "$connected" = no ]; then echo "Включите HP M1132 и проверьте USB-кабель."; fi
+    if [ "$state" != Unavailable ]; then echo "AirScan  http://$host:18132/"; fi
+    echo "${queue:-Очередь HP_M1132 недоступна.}"
     exit 0 ;;
 reuse)
     [ "$current" = yes ] || fail "Нет сохранённого комплекта AirPrint."
@@ -69,10 +100,16 @@ test|install) ;;
 *) fail "Неизвестный режим." ;;
 esac
 [ "$(df -k "$usb" | awk 'END{print $4}')" -ge 180000 ] || fail "Освободите на флешке минимум 180 МБ."
-if [ "$mode" = install ] && [ "$active" = yes ] && [ -x /opt/bin/lpstat ] && pidof cupsd >/dev/null; then
-    jobs=$(/opt/bin/lpstat -o) || fail "Не удалось проверить очередь."
-    [ -z "$jobs" ] || fail "Дождитесь окончания печати."
-fi
+check_idle(){
+    if [ "$active" = yes ] && pidof cupsd >/dev/null; then
+        jobs=$(/opt/bin/lpstat -o) || fail "Не удалось проверить очередь."
+        [ -z "$jobs" ] || fail "Дождитесь окончания печати."
+    fi
+    if pidof hp-scan >/dev/null || [ "$(scanner_state)" = Processing ]; then
+        fail "Дождитесь окончания сканирования."
+    fi
+}
+if [ "$mode" = install ]; then check_idle; fi
 stage="$usb/.airprint-$$"
 mkdir "$stage" || fail "Не удалось создать временную папку."
 backup="$usb/opt.before-AirPrint-$(date +%Y%m%d-%H%M%S)-$$"
@@ -108,6 +145,7 @@ done
 for f in lib/cups/backend/hpguard lib/cups/filter/hp-m1132 etc/init.d/S60cupsd etc/init.d/S65hp-airscan; do sh -n "$d/$f"; done
 echo "Проверены AirScan, драйвер HP, CUPS, Avahi, очередь и защита от дублей."
 if [ "$mode" = test ]; then echo "Пробная распаковка прошла. Активный opt и настройки не изменены."; exit 0; fi
+check_idle
 [ ! -e "$backup" ] && [ ! -L "$backup" ] || fail "Имя резервной копии занято."
 if [ -d "$dest" ]; then
     moved=yes

@@ -28,6 +28,8 @@ const version = "<pwg:Version>2.63</pwg:Version>"
 const model = "HP LaserJet Professional M1132 MFP"
 const jpegType = "image/jpeg"
 const pdfType = "application/pdf"
+// Starts after encoding. A successful NextDocument frees the slot immediately.
+const resultTTL = 30 * time.Second
 
 var ip, uuid string
 var mu sync.Mutex
@@ -267,7 +269,7 @@ func (j *job) run() {
 		j.state = "Completed"
 	}
 	close(j.done)
-	time.AfterFunc(2*time.Minute, func() {
+	time.AfterFunc(resultTTL, func() {
 		mu.Lock()
 		defer mu.Unlock()
 		j.close()
@@ -279,7 +281,7 @@ func (j *job) run() {
 func (j *job) cancel() {
 	mu.Lock()
 	defer mu.Unlock()
-	if j.state == "Processing" {
+	if j.state == "Processing" || j.file != nil {
 		j.state = "Canceled"
 		if j.encoder != nil {
 			j.encoder.Process.Kill()
@@ -291,8 +293,15 @@ func (j *job) deliver(w http.ResponseWriter, r *http.Request) {
 	select {
 	case <-j.done:
 	case <-r.Context().Done():
+		// Browser submissions have no NextDocument URL for a retry.
+		if r.Method == http.MethodPost {
+			j.cancel()
+		}
 		return
 	case <-time.After(115 * time.Second):
+		if r.Method == http.MethodPost {
+			j.cancel()
+		}
 		w.WriteHeader(504)
 		return
 	}
@@ -351,6 +360,11 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		switch path {
 		case "":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if _, err := os.Stat("/dev/usb/lp0"); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HP M1132</title><h1>Сканер недоступен</h1><p>Включите HP M1132 и проверьте USB-кабель. Когда роутер увидит МФУ, <a href="/">обновите страницу</a>.</p></html>`)
+				return
+			}
 			io.WriteString(w, page)
 			return
 		case "/eSCL/ScannerCapabilities":
@@ -388,7 +402,7 @@ func handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := os.Stat("/dev/usb/lp0"); err != nil {
-			http.Error(w, "HP M1132 offline", 503)
+			http.Error(w, "HP M1132 offline. Включите МФУ и проверьте USB-кабель.", 503)
 			return
 		}
 		mu.Lock()
