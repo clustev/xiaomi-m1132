@@ -1,0 +1,149 @@
+#!/bin/sh
+# Start last, stop first in rc.unslung. No requests to the HP or print port.
+PATH=/bin:/sbin:/usr/bin:/usr/sbin:/opt/bin:/opt/sbin
+export PATH
+umask 077
+init=/opt/etc/init.d
+self=$init/S90hp-watch
+run=/opt/var/run
+pid=$run/hp-watch.pid
+scan=$init/S65hp-airscan
+log(){ logger -t hp-watch "$*"; }
+alive(){
+    [ -s "$pid" ] && read -r owner < "$pid" || return 1
+    case "$owner" in ''|*[!0-9]*) return 1;; esac
+    [ -r "/proc/$owner/cmdline" ] &&
+        tr '\000' '\n' < "/proc/$owner/cmdline" | grep -Fxq "$self" &&
+        tr '\000' '\n' < "/proc/$owner/cmdline" | grep -Fxq supervise
+}
+printing(){
+    # CUPS can replay a file after a crash. Never start it blindly in that case.
+    for f in /opt/var/spool/cups/d[0-9]* /opt/var/spool/hp-m1132/job-*; do
+        [ ! -e "$f" ] || return 0
+    done
+    pidof hpguard >/dev/null
+}
+present(){
+    for dev in /sys/bus/usb/devices/*; do
+        [ -d "$dev:1.0/usb/lp0" ] || continue
+        read -r vendor < "$dev/idVendor" && [ "$vendor" = 03f0 ] &&
+        read -r product < "$dev/idProduct" && [ "$product" = 042a ] && return 0
+    done
+    return 1
+}
+healthy(){
+    case "$1" in
+      avahi) /opt/sbin/avahi-daemon -c ;;
+      cups) pidof cupsd >/dev/null && listening 631 ;;
+      raw) pidof p910nd >/dev/null && listening 9100 ;;
+      scan) "$scan" status >/dev/null && pidof airscan >/dev/null && listening 18132 ;;
+    esac
+}
+listening(){ echo "$listeners" | grep -q ":$1[[:space:]]"; }
+recover(){
+    case "$1" in
+      avahi)
+        pidof avahi-daemon >/dev/null && return 1
+        "$init/S42avahi-daemon" start ;;
+      cups)
+        if printing; then log "CUPS recovery paused: check pending print data"; return 1; fi
+        if pidof cupsd >/dev/null || listening 631; then return 1; fi
+        "$init/S60cupsd" start ;;
+      raw)
+        [ "$(nvram get rawd_enable)" = 1 ] && [ -c /dev/usb/lp0 ] && present || return 1
+        if pidof p910nd >/dev/null || listening 9100 || printing; then return 1; fi
+        /usr/sbin/p910nd -f /dev/usb/lp0 0 ;;
+      scan)
+        if pidof hp-scan >/dev/null || pidof cjpeg >/dev/null; then return 1; fi
+        # A crashed broker can leave its HTTP child behind. Only signal
+        # a single adopted process whose executable matches this installation.
+        web=$(pidof airscan)
+        if [ -n "$web" ]; then
+            case "$web" in *[!0-9]*) return 1;; esac
+            pidof hp-broker >/dev/null && return 1
+            [ "$(awk '/^PPid:/{print $2}' "/proc/$web/status")" = 1 ] || return 1
+            [ "$(stat -Lc '%d:%i' "/proc/$web/exe")" = "$(stat -Lc '%d:%i' /opt/libexec/hp-airscan/airscan)" ] || return 1
+            kill -TERM "$web" || return 1
+            sleep 1
+            listeners=$(netstat -lnt) || return 1
+        fi
+        if pidof airscan >/dev/null || listening 18132; then return 1; fi
+        if "$scan" status >/dev/null; then "$scan" stop || return 1; fi
+        pidof hp-broker >/dev/null && return 1
+        "$scan" start ;;
+    esac
+}
+cycle(){
+    grep -q ' /opt ' /proc/mounts && [ -x "$self" ] || return 1
+    addr=$(awk '/^Listen [0-9]/ && $2 !~ /^127[.]/ {split($2,a,":"); print a[1];exit}' /opt/etc/cups/cupsd.conf)
+    if [ -z "$addr" ] || ! ip -4 addr show dev apcli0 | grep -Fq "inet $addr/24 "; then
+        missing=
+        return 0
+    fi
+    listeners=$(netstat -lnt) || return 0
+    previous=$missing
+    missing=
+    for item in avahi cups raw scan; do
+        if [ "$item" = raw ] && { [ ! -c /dev/usb/lp0 ] || [ "$(nvram get rawd_enable)" != 1 ]; }; then continue; fi
+        if healthy "$item"; then
+            case " $previous " in *" $item "*) log "$item available";; esac
+            continue
+        fi
+        missing="$missing $item"
+        case " $previous " in *" $item "*) ;; *) log "$item unavailable"; continue;; esac
+        case "$item" in
+          avahi) due=$avahi_at;; cups) due=$cups_at;; raw) due=$raw_at;; scan) due=$scan_at;;
+        esac
+        [ "$now" -ge "$due" ] || continue
+        # Release the supervisor's locks in any child that may become a daemon.
+        if (recover "$item") 8>&- 9>&-; then log "$item start requested"
+        else log "$item still unavailable, retry in 5 minutes"; fi
+        case "$item" in
+          avahi) avahi_at=$((now+300));; cups) cups_at=$((now+300));;
+          raw) raw_at=$((now+300));; scan) scan_at=$((now+300));;
+        esac
+    done
+    return 0
+}
+supervise(){
+    exec 8>"$run/hp-watch.lock"
+    flock -n 8 || exit 0
+    echo "$$" > "$pid"
+    trap 'rm -f "$pid"' EXIT
+    trap 'exit 0' TERM INT HUP
+    missing= avahi_at=0 cups_at=0 raw_at=0 scan_at=0
+    while :; do
+        sleep 20 8>&- &
+        wait $!
+        read -r up rest < /proc/uptime || exit 1
+        now=${up%%.*}
+        # An update takes this same lock before it stops a service.
+        exec 9>>"$run/hp-update.lock"
+        if flock -n 9; then cycle || exit 1; fi
+        exec 9>&-
+    done
+}
+start(){
+    alive && return 0
+    "$self" supervise 9>&- </dev/null >/dev/null 2>&1 &
+    sleep 1
+    alive
+}
+stop(){
+    alive || return 0
+    kill -TERM "$owner" || return 1
+    n=0
+    while alive; do
+        [ "$n" -lt 12 ] || return 1
+        sleep 1
+        n=$((n+1))
+    done
+}
+case "$1" in
+  start) start;;
+  stop|kill) stop;;
+  restart|reconfigure) stop && start;;
+  check|status) if alive; then echo "HP watch running ($owner)"; else echo "HP watch stopped"; exit 1; fi;;
+  supervise) supervise;;
+  *) echo "Usage: $0 start|stop|restart|status"; exit 1;;
+esac

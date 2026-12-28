@@ -7,7 +7,31 @@ umask 077
 export PATH=/opt/bin:/opt/sbin:/bin:/usr/bin
 dir=/opt/var/spool/hp-m1132
 file=$dir/job-$$
-trap 'rm -f "$file" "$file.state"' EXIT
+# Keep reasons scoped to the current job. Never retransmit data on an alert.
+shown=
+clear_reasons(){
+  for reason in $shown; do echo "STATE: -$reason" >&2; done
+  shown=
+}
+monitor(){
+  address=$(/bin/ip -4 addr show dev apcli0 | awk '/inet /{split($2,a,"/"); print a[1];exit}') || return 0
+  case "$address" in ''|*[!0-9.]*) return 0;; esac
+  round=0
+  while [ "$round" -lt 20 ]; do
+    round=$((round+1))
+    sleep 2
+    result=$(/usr/bin/wget -Y off -T 5 -qO- "http://$address:18132/printer/reasons" 2>/dev/null) || return 0
+    case "$result" in none) result=;; *[!a-z\ -]*) return 0;; esac
+    if [ "$shown" != "$result" ]; then
+      clear_reasons
+      shown=$result
+      for reason in $shown; do echo "STATE: +$reason" >&2; done
+    fi
+    case "$shown" in *-error*) ;; *) [ "$round" -lt 3 ] || break;; esac
+  done
+  return 0
+}
+trap 'clear_reasons; rm -f "$file" "$file.state"' EXIT
 trap 'exit 5' INT TERM HUP
 [ "$#" -ne 6 ] || exec < "$6"
 cat > "$file" || exit 5
@@ -32,4 +56,5 @@ fi
 read uptime rest < /proc/uptime
 printf '%s %s\n' "${uptime%%.*}" "$key" > "$file.state"
 mv -f "$file.state" "$dir/last"
+if [ "$dup" = no ]; then monitor || :; fi
 exit 0

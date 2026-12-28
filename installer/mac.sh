@@ -10,13 +10,14 @@ mode=${1:-menu}
 case "$mode" in
 --help|-h)
     echo "Запуск без аргументов открывает меню. --verify проверяет файл, --check IP проверяет роутер, --test IP выполняет пробную распаковку на USB без установки."
+    echo "--plan IP покажет изменения. --update IP обновит только файлы HP в работающем комплекте 2.x и включит восстановление служб."
     echo "После сброса сначала верните Wi-Fi клиента (apcli0, частная сеть /24), включите SSH и подключите одну флешку ext4. Сеть и DHCP этот файл не меняет."
     exit 0 ;;
-menu|--test|--check|--verify) ;;
+menu|--test|--check|--verify|--plan|--update) ;;
 *) echo "Справка — $0 --help"; exit 2 ;;
 esac
 payload(){ /usr/bin/tail -c "$bytes" "$0"; }
-echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.3 для Xiaomi Mi Mini"
+echo "HP LaserJet M1132  •  AirPrint + AirScan 2.0.6 для Xiaomi Mi Mini"
 echo "Проверяю целостность встроенного архива…"
 digest=$(payload | /usr/bin/shasum -a 256)
 [ "${digest%% *}" = "$expected" ] || { echo "Файл повреждён. Используйте исходную копию."; exit 1; }
@@ -36,6 +37,7 @@ who=admin
 cleanup(){
     if [ -S "$tmp/link" ]; then /usr/bin/ssh -S "$tmp/link" -O exit "$who@$host" >/dev/null 2>&1 || :; fi
     rm -f "$tmp/link"
+    rm -rf "$tmp/files" "$tmp/hp.tgz"
     rmdir "$tmp" 2>/dev/null || :
 }
 trap cleanup EXIT
@@ -48,18 +50,36 @@ fi
 IFS= read -r -d '' remote <<'PADAVAN_SCRIPT' || :
 @REMOTE@
 PADAVAN_SCRIPT
+# Dropbear on Padavan limits the length of an SSH command. Keep stdin
+# exclusively for the verified tarball, including when reusing the connection.
+packed=$(printf '%s\n' "$remote" | /usr/bin/gzip -c | /usr/bin/openssl base64)
 runrouter(){
     /usr/bin/ssh -T -S "$tmp/link" -o ControlMaster=auto -o ControlPersist=90s -o ConnectTimeout=10 -o ServerAliveInterval=15 -o StrictHostKeyChecking=ask -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o UpdateHostKeys=no -o ForwardAgent=no -o ClearAllForwardings=yes "$who@$host" "mode=$1
 expected=$expected
 host=$host
 uuid=$uuid
-$remote"
+export mode expected host uuid
+script=\$(printf '%s\\n' '$packed' | /usr/bin/openssl base64 -d | /bin/gzip -dc) || exit 1
+[ -n \"\$script\" ] || exit 1
+exec /bin/sh -c \"\$script\""
+}
+send_update(){
+    # This list is taken from the router's fixed allowlist at build time.
+    members='@HPFILES@'
+    mkdir "$tmp/files"
+    export COPYFILE_DISABLE=1
+    payload | /usr/bin/tar -xzf - -C "$tmp/files" $members
+    /usr/bin/tar --format ustar -czf "$tmp/hp.tgz" -C "$tmp/files" $members
+    digest=$(/usr/bin/shasum -a 256 < "$tmp/hp.tgz")
+    expected=${digest%% *}
+    runrouter "$1" < "$tmp/hp.tgz"
 }
 report=$(runrouter check </dev/null)
 printf '%s\n' "$report"
 case "$mode" in
 --check) exit 0 ;;
 --test) payload | runrouter test; exit 0 ;;
+--plan|--update) send_update "${mode#--}"; exit 0 ;;
 esac
 echo
 if [[ "$report" == *"READY=yes"* ]]; then echo "Принтер и сканер готовы. Для выхода нажмите Enter."; fi
@@ -68,6 +88,8 @@ echo "1 — включить автозапуск Entware и RAW 9100, сохр�
 echo "При полной установке все устройства в этой подсети /24 получат доступ к сканированию по HTTP без пароля."
 echo "2 — развернуть AirPrint + AirScan на флешке и включить автозапуск и RAW 9100"
 echo "3 — пробная распаковка без изменения работающей системы"
+echo "4 — обновить только файлы HP и включить восстановление служб, сохранив Entware и настройки"
+echo "5 — показать список изменений без установки"
 read -r -p "Ваш выбор > " action
 case "$action" in
 1)
@@ -81,6 +103,8 @@ case "$action" in
     case "$sure" in УСТАНОВИТЬ|установить|INSTALL) ;; *) echo "Отменено."; exit 0;; esac
     payload | runrouter install ;;
 3) payload | runrouter test; exit 0 ;;
+4) send_update update; exit 0 ;;
+5) send_update plan; exit 0 ;;
 *) exit 0 ;;
 esac
 if [[ "$action" == 2 || "$report" == *"AIRSCAN=yes"* ]]; then

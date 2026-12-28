@@ -52,11 +52,23 @@ def assemble(source):
                 dest.addfile(entry, io.BytesIO(data))
             else:
                 dest.addfile(entry)
+        # Older base images do not contain the supervisor.
+        watch = 'etc/init.d/S90hp-watch'
+        if watch in overrides:
+            data = overrides.pop(watch).read_bytes()
+            entry = tarfile.TarInfo(watch)
+            entry.mode, entry.size = 0o755, len(data)
+            dest.addfile(entry, io.BytesIO(data))
     if overrides:
         raise ValueError('Missing files in base bundle: ' + str(list(overrides)))
     payload = out.getvalue()
     launcher = (ROOT / 'installer/mac.sh').read_text()
     remote = (ROOT / 'installer/router.sh').read_text().rstrip()
+    members = re.search(r"managed='([^']+)'", remote)[1].split()
+    if any(not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', part)
+           for name in members for part in name.split('/')):
+        raise ValueError('Invalid update path')
+    launcher = launcher.replace('@HPFILES@', ' '.join(members))
     header = launcher.replace('@SIZE@', str(len(payload))).replace(
         '@HASH@', hashlib.sha256(payload).hexdigest()).replace('@REMOTE@', remote)
     blob = header.encode() + payload

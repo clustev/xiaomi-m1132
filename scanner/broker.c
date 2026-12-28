@@ -1,5 +1,5 @@
 /* Only a private socketpair connects the unprivileged HTTP process to this
- * supervisor. Every request has six bounded numbers and a pipe for PNM. */
+ * supervisor. Requests contain six numbers for a scan or '?' for status. */
 #define _GNU_SOURCE
 #include <stdlib.h>
 #include <stdio.h>
@@ -41,12 +41,15 @@ int main(int argc,char **argv){
  while(!quit){
  char msg[101],*args[8]={"hp-scan",0},nums[6][8];unsigned a[6];
  int fd=receive(s,msg);if(fd<0)break;
- if(sscanf(msg,"%4u %4u %4u %4u %4u %4u",a,a+1,a+2,a+3,a+4,a+5)!=6){close(fd);break;}
+ int query=!strcmp(msg,"?");
+ if(query)args[1]="status";
+ else if(sscanf(msg,"%4u %4u %4u %4u %4u %4u",a,a+1,a+2,a+3,a+4,a+5)!=6){close(fd);break;}
+ else
  for(int j=0;j<6;j++){snprintf(nums[j],8,"%u",a[j]);args[j+1]=nums[j];}
  pid_t child=fork();
  if(!child){
  close(s);if(dup2(fd,1)<0)_exit(1);close(fd);
- alarm(110);execv("./hp-scan",args);_exit(1);
+ alarm(query?4:(a[0]==600?240:110));execv("./hp-scan",args);_exit(1);
  }
  close(fd);if(child<0)break;
  int status=1,canceled=0;

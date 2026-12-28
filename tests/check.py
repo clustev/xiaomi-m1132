@@ -18,13 +18,13 @@ subprocess.run(['/bin/bash', '-n'], input=header, check=True)
 subprocess.run(['/bin/sh', '-n', 'installer/router.sh'], check=True)
 assert b'PubkeyAuthentication=no' in header
 assert b'ssh-ed25519 ' not in header and b'@REMOTE@' not in header
-assert b'@HOSTKEY@' not in header
+assert b'@HOSTKEY@' not in header and b'@HPFILES@' not in header
 with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
     for path in ('libexec/hp-airscan/airscan', 'libexec/hp-airscan/hp-scan',
                  'libexec/hp-airscan/hp-broker', 'libexec/hp-airscan/cjpeg',
                  'libexec/hp-m1132/hp-raster', 'libexec/hp-m1132/foo2zjs-hp',
                  'lib/cups/filter/hp-m1132', 'lib/cups/backend/hpguard',
-                 'etc/init.d/S65hp-airscan', 'etc/init.d/S60cupsd'):
+                 'etc/init.d/S65hp-airscan', 'etc/init.d/S60cupsd', 'etc/init.d/S90hp-watch'):
         entry = archive.getmember(path)
         assert entry.isfile() and entry.mode & 0o111 and entry.size, path
         if path.startswith('libexec/'):

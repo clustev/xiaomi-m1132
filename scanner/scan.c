@@ -1,4 +1,4 @@
-/* HP M1132 USB flatbed. Only claim interface 2. See F1f0mp4/m1132-scan PROTOCOL.md. */
+/* HP M1132 flatbed on interface 2, read-only HP EWS status on interface 1. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -41,6 +41,24 @@ static int bulk(int ep,void *buf,int len,int timeout){
  int r=ioctl(fd,USBDEVFS_BULK,&t);
  if(r<0)perror("USB bulk");return r;
 }
+/* Forward only this fixed GET. The unprivileged process decodes HTTP/XML. */
+static int printer_status(void){
+ static char request[]="GET /DevMgmt/ProductStatusDyn.xml HTTP/1.1\r\n"
+                       "Host: localhost\r\nConnection: close\r\n\r\n";
+ unsigned char buf[16384];
+ if(bulk(2,request,sizeof request-1,1200)!=(int)sizeof request-1)return 1;
+ unsigned total=0;
+ for(unsigned i=0;i<32;i++){
+  struct usbdevfs_bulktransfer t={.ep=0x82,.len=sizeof buf,
+    .timeout=total?250:1500,.data=buf};
+  int n=ioctl(fd,USBDEVFS_BULK,&t);
+  if(n<0 && errno!=ETIMEDOUT)return 1;
+  if(n<=0)break;
+  total+=n;
+  if(total>65536 || fwrite(buf,1,n,stdout)!=(size_t)n)return 1;
+ }
+ return !total || fflush(stdout);
+}
 static u8 input[16384],body[512*1024],row[8192*3];
 static int avail,offset;
 static int take(void *v,size_t n,int ms){
@@ -82,7 +100,7 @@ static void release_hp(void){
  if(claimed)ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface);
  if(fd>=0)close(fd);
 }
-static int image(unsigned width,unsigned output_height,unsigned channels,unsigned tolerance){
+static int image(unsigned width,unsigned output_height,unsigned channels,unsigned tolerance,unsigned dpi){
  u32 h[8];unsigned rows=0,stride=0,carry=0;u8 line[8192*3];
  while(!stop){
  if(packet(h,25000))return 1;
@@ -94,6 +112,12 @@ static int image(unsigned width,unsigned output_height,unsigned channels,unsigne
  return fflush(stdout);
  }
  if(h[1]==4){scanning=0;return 1;}
+ if(h[1]==9 && dpi==600){
+  if(h[5]!=100)return 1;
+  u32 applied;memcpy(&applied,body+12,sizeof applied);
+  fprintf(stderr,"HP applied dpi=%u\n",ntohl(applied));
+  if(ntohl(applied)!=dpi)return 1;
+ }
  if(h[1]==24){if(sendmsg_hp(24,NULL))return 1;continue;}
  if(h[1]!=5)continue;
  if(h[5]<=24)return 1;
@@ -119,10 +143,13 @@ static int image(unsigned width,unsigned output_height,unsigned channels,unsigne
 int main(int argc,char **argv){
  if(argc!=2&&argc!=7)return 2;
  int probe=argc==2&&!strcmp(argv[1],"probe");
- if(argc==2&&!probe)return 2;
+ int status=argc==2&&!strcmp(argv[1],"status");
+ if(argc==2&&!probe&&!status)return 2;
+ if(status)iface=1;
  signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
  if(connect_hp()<0){fprintf(stderr,"HP M1132 unavailable\n");return 1;}
  atexit(release_hp);
+ if(status)return printer_status();
  u32 v[25]={0};
  if(sendmsg_hp(21,NULL))return 1;
  for(unsigned retry=0;;retry++){
@@ -136,7 +163,7 @@ int main(int argc,char **argv){
  if((!probe&&command(8,NULL))||command(6,v))return 1;
  if(probe){printf("HP M1132 interface=2 dpi=%u limits=%u,%u,%u,%u color=%u\n",v[3],v[20],v[21],v[22],v[23],v[24]);return 0;}
  unsigned dpi=atoi(argv[1]),rgb=atoi(argv[2]),x=atoi(argv[3]),y=atoi(argv[4]),w=atoi(argv[5]),h=atoi(argv[6]);
- if((dpi!=150&&dpi!=300)||rgb>1||x>=850||y>=A4_BOTTOM||w>850-x||h>A4_BOTTOM-y||!w||!h)return 2;
+ if((dpi!=150&&dpi!=300&&dpi!=600)||rgb>1||x>=850||y>=A4_BOTTOM||w>850-x||h>A4_BOTTOM-y||!w||!h)return 2;
  if(y<v[20]||x<v[21]||y+h>v[22]||x+w>v[23])return 2;
  /* Request the full A4 window. The M1132 returns 1753/3506 RGB
     rows at 150/300 dpi. Accept at most that sub-mm rounding gap. */
@@ -144,5 +171,8 @@ int main(int argc,char **argv){
  unsigned tolerance=(y+h==A4_BOTTOM)?dpi/150:0;
  v[3]=dpi;v[16]=y;v[17]=x;v[18]=y+h;v[19]=x+w;v[24]=rgb;
  if(stop||command(7,v)||stop||command(2,NULL))return 1;
- scanning=1;return image(w*dpi/100,output_rows,rgb?3:1,tolerance);
+ /* 827 hundredths cover the 2480-unit eSCL A4 width. Crop the
+    two extra pixels at 600 dpi instead of stretching the image. */
+ unsigned width=(dpi==600&&w==827)?4960:w*dpi/100;
+ scanning=1;return image(width,output_rows,rgb?3:1,tolerance,dpi);
 }

@@ -1,4 +1,4 @@
-name: Publish AirPrint and AirScan 2.0.3
+name: Publish AirPrint and AirScan 2.0.6
 on:
   push:
     branches: [main]
@@ -24,11 +24,13 @@ jobs:
           bash ./AirPrint-HP-M1132.command --verify
           python3 tests/check.py
           python3 tests/swap.py
+          python3 tests/guard.py
+          python3 tests/update.py
           go test scanner/main.go scanner/main_test.go
       - name: Publish the checked installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v2.0.3 AirPrint-HP-M1132.command SHA256SUMS \
-            --target "$GITHUB_SHA" --title "AirPrint и AirScan для Xiaomi Mi Mini и HP M1132 · 2.0.3" \
-            --notes "Драйвер HP запрашивает область A4 до 296,93 мм. При 300 dpi с датчика получено на 140 строк больше. Остаток округления — до 0,17 мм. При занятости сканера после прохода драйвер ненадолго повторяет запрос блокировки. Перед установкой проверьте SHA-256 по README."
+          gh release create v2.0.6 AirPrint-HP-M1132.command SHA256SUMS \
+            --target "$GITHUB_SHA" --title "AirPrint и AirScan для Xiaomi Mi Mini и HP M1132 · 2.0.6" \
+            --notes-file RELEASE.md
